@@ -37,6 +37,12 @@ h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;line
 .grid-lines{position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.35;
   background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);
   background-size:120px 120px;mask-image:radial-gradient(ellipse at 50% 0%,#000 10%,transparent 70%)}
+.grid-glow{position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:0;transition:opacity .5s;
+  background-image:linear-gradient(rgba(120,185,255,.55) 1px,transparent 1px),linear-gradient(90deg,rgba(120,185,255,.55) 1px,transparent 1px);
+  background-size:120px 120px;
+  -webkit-mask-image:radial-gradient(220px circle at var(--gx,-999px) var(--gy,-999px),#000,transparent 75%);
+          mask-image:radial-gradient(220px circle at var(--gx,-999px) var(--gy,-999px),#000,transparent 75%)}
+.grid-glow.on{opacity:.5}
 
 
 /* ambient life: drifting gradient, cursor glow, ripples, shine */
@@ -247,7 +253,7 @@ footer a:hover{color:var(--text)}
 </style>
 </head>
 <body>
-<div class="bgfx"></div><div class="grid-lines"></div><canvas id="fx" aria-hidden="true"></canvas><div class="spot" id="spot" aria-hidden="true"></div>
+<div class="bgfx"></div><div class="grid-lines"></div><div class="grid-glow" id="gridGlow" aria-hidden="true"></div><canvas id="fx" aria-hidden="true"></canvas><div class="spot" id="spot" aria-hidden="true"></div>
 <div class="progress" id="progress"></div>
 
 <header id="top">
@@ -495,7 +501,7 @@ document.querySelectorAll("#mobileMenu a").forEach(a=>a.onclick=()=>document.bod
 document.getElementById("yr").textContent=new Date().getFullYear();
 </script>
 <script>
-// ambient life: floating specks, cursor glow, boat-wake trail, click ripples, shine sweeps
+// ambient life: floating specks, cursor glow, grid reveal, click ripples, shine sweeps
 (() => {
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const fine = matchMedia("(pointer: fine)").matches;
@@ -510,23 +516,16 @@ document.getElementById("yr").textContent=new Date().getFullYear();
     x: Math.random()*W, y: Math.random()*H, r: Math.random()*1.3 + .4,
     vx: (Math.random()-.5)*.12, vy: -(Math.random()*.14 + .03), p: Math.random()*6.28
   }));
-  const rings = [], trail = [], LIFE = 1500;
-  let brk = false;
-  let mx = W/2, my = H/2, sx = mx, sy = my, lx = null, ly = null;
+  const rings = [], glow = document.getElementById("gridGlow");
+  let mx = W/2, my = H/2, sx = mx, sy = my;
 
   addEventListener("pointermove", e => {
     mx = e.clientX; my = e.clientY;
     if (fine) spot.classList.add("on");
-    if (lx === null) { lx = mx; ly = my; return; }
-    const dx = mx - lx, dy = my - ly, d = Math.hypot(dx, dy);
-    if (d > 140) { lx = mx; ly = my; brk = true; return; }   // pointer jumped: start a fresh wake
-    if (d >= 6) {   // boat wake: remember the path with its sideways direction
-      trail.push({x:mx, y:my, nx:-dy/d, ny:dx/d, t:performance.now(), v:Math.min(d/24, 1), brk}); brk = false;
-      if (trail.length > 120) trail.shift();
-      lx = mx; ly = my;
-    }
+    glow.style.setProperty("--gx", mx + "px"); glow.style.setProperty("--gy", my + "px");
+    if (fine) glow.classList.add("on");
   }, {passive:true});
-  document.documentElement.addEventListener("pointerleave", () => { spot.classList.remove("on"); brk = true; });
+  document.documentElement.addEventListener("pointerleave", () => { spot.classList.remove("on"); glow.classList.remove("on"); });
   addEventListener("pointerdown", e => {
     for (let k = 0; k < 2; k++) rings.push({x:e.clientX, y:e.clientY, r:1, max:26 + k*16, a:.42 - k*.16, w:1.3 - k*.3, d:k*5});
   }, {passive:true});
@@ -548,28 +547,6 @@ document.getElementById("yr").textContent=new Date().getFullYear();
       if (a < .004) { rings.splice(i, 1); continue; }
       x.beginPath(); x.arc(g.x, g.y, g.r, 0, 6.283);
       x.strokeStyle = `rgba(110,180,255,${a})`; x.lineWidth = g.w; x.stroke();
-    }
-    // wake: two arms spread outward from the path and fade, like water behind a boat
-    const now = performance.now();
-    while (trail.length && now - trail[0].t > LIFE) trail.shift();
-    x.lineCap = "round";
-    // the wake starts right at the cursor: join the last recorded point to the live position
-    const pts = trail.slice(), last = trail[trail.length - 1];
-    if (last && !brk && now - last.t < 120 && (last.x !== mx || last.y !== my)) pts.push({x:mx, y:my, nx:last.nx, ny:last.ny, t:now, v:last.v});
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i-1], b = pts[i];
-      if (b.brk) continue;
-      const ka = (now - a.t)/LIFE, kb = (now - b.t)/LIFE;
-      const fade = Math.pow(1 - kb, 2);
-      for (const side of [-1, 1]) {
-        const oa = 3 + Math.sqrt(ka)*34*(.5 + a.v*.5), ob = 3 + Math.sqrt(kb)*34*(.5 + b.v*.5);
-        x.beginPath();
-        x.moveTo(a.x + side*a.nx*oa, a.y + side*a.ny*oa);
-        x.lineTo(b.x + side*b.nx*ob, b.y + side*b.ny*ob);
-        x.strokeStyle = `rgba(120,185,255,${.28*fade})`; x.lineWidth = 1.2; x.stroke();
-      }
-      x.beginPath(); x.moveTo(a.x, a.y); x.lineTo(b.x, b.y);   // faint centre line
-      x.strokeStyle = `rgba(150,205,255,${.16*fade})`; x.lineWidth = 2*(1 - kb) + .4; x.stroke();
     }
     sx += (mx - sx)*.25; sy += (my - sy)*.25;
     spot.style.transform = `translate3d(${sx}px,${sy}px,0)`;
