@@ -46,7 +46,7 @@ h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;line
   radial-gradient(30% 30% at 50% 92%,rgba(80,100,255,.09),transparent 70%);
   animation:drift 30s ease-in-out infinite alternate;will-change:transform}
 @keyframes drift{0%{transform:translate3d(-4%,-2%,0) rotate(0deg)}50%{transform:translate3d(3%,4%,0) rotate(7deg)}100%{transform:translate3d(5%,-3%,0) rotate(-5deg)}}
-#fx{position:fixed;inset:0;z-index:-1;pointer-events:none}
+#fx{position:fixed;left:0;top:0;width:100%;height:100%;z-index:-1;pointer-events:none}
 .spot{position:fixed;left:0;top:0;width:560px;height:560px;margin:-280px 0 0 -280px;border-radius:50%;pointer-events:none;z-index:-1;
   background:radial-gradient(circle,rgba(95,184,255,.12),rgba(61,139,255,.045) 40%,transparent 70%);opacity:0;transition:opacity .6s;will-change:transform}
 .spot.on{opacity:1}
@@ -502,7 +502,8 @@ document.getElementById("yr").textContent=new Date().getFullYear();
   const c = document.getElementById("fx"), x = c.getContext("2d"), spot = document.getElementById("spot");
   const dpr = Math.min(devicePixelRatio || 1, 2);
   let W = 0, H = 0;
-  function size(){ W = innerWidth; H = innerHeight; c.width = W*dpr; c.height = H*dpr; x.setTransform(dpr,0,0,dpr,0,0); }
+  // size the drawing buffer to the canvas as displayed, so drawings line up with the cursor
+  function size(){ W = c.clientWidth || innerWidth; H = c.clientHeight || innerHeight; c.width = Math.round(W*dpr); c.height = Math.round(H*dpr); x.setTransform(dpr,0,0,dpr,0,0); }
   size(); addEventListener("resize", size);
 
   const specks = Array.from({length: Math.round(Math.min(42, W/28))}, () => ({
@@ -527,7 +528,7 @@ document.getElementById("yr").textContent=new Date().getFullYear();
   }, {passive:true});
   document.documentElement.addEventListener("pointerleave", () => { spot.classList.remove("on"); brk = true; });
   addEventListener("pointerdown", e => {
-    for (let k = 0; k < 3; k++) rings.push({x:e.clientX, y:e.clientY, r:2, max:130 + k*55, a:.45 - k*.12, w:1.6 - k*.35, d:k*6});
+    for (let k = 0; k < 2; k++) rings.push({x:e.clientX, y:e.clientY, r:1, max:26 + k*16, a:.42 - k*.16, w:1.3 - k*.3, d:k*5});
   }, {passive:true});
 
   function frame(){
@@ -552,8 +553,11 @@ document.getElementById("yr").textContent=new Date().getFullYear();
     const now = performance.now();
     while (trail.length && now - trail[0].t > LIFE) trail.shift();
     x.lineCap = "round";
-    for (let i = 1; i < trail.length; i++) {
-      const a = trail[i-1], b = trail[i];
+    // the wake starts right at the cursor: join the last recorded point to the live position
+    const pts = trail.slice(), last = trail[trail.length - 1];
+    if (last && !brk && now - last.t < 120 && (last.x !== mx || last.y !== my)) pts.push({x:mx, y:my, nx:last.nx, ny:last.ny, t:now, v:last.v});
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i-1], b = pts[i];
       if (b.brk) continue;
       const ka = (now - a.t)/LIFE, kb = (now - b.t)/LIFE;
       const fade = Math.pow(1 - kb, 2);
@@ -567,7 +571,7 @@ document.getElementById("yr").textContent=new Date().getFullYear();
       x.beginPath(); x.moveTo(a.x, a.y); x.lineTo(b.x, b.y);   // faint centre line
       x.strokeStyle = `rgba(150,205,255,${.16*fade})`; x.lineWidth = 2*(1 - kb) + .4; x.stroke();
     }
-    sx += (mx - sx)*.08; sy += (my - sy)*.08;
+    sx += (mx - sx)*.25; sy += (my - sy)*.25;
     spot.style.transform = `translate3d(${sx}px,${sy}px,0)`;
     requestAnimationFrame(frame);
   }
